@@ -29,6 +29,8 @@
  *   `emailService.sendTemplate({ to, template: '<key>', variables })`.
  */
 
+import { emailHtml } from './layout.js';
+
 const registry = new Map();
 
 const KEY_RE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
@@ -99,6 +101,16 @@ registerBuiltInTemplate({
     'This link expires in {{expiresIn}} and can only be used once.',
     'If you did not request a reset, you can safely ignore this email.',
   ].join('\n'),
+  html: emailHtml({
+    preheader: 'Use this link to choose a new password. It expires in {{expiresIn}}.',
+    heading: 'Reset your password',
+    paragraphs: ['We received a request to reset the password for your Analivo account. Click the button below to choose a new one.'],
+    cta: { label: 'Reset password', url: '{{resetUrl}}' },
+    notes: [
+      'This link expires in {{expiresIn}} and can only be used once.',
+      'If you did not request a reset, you can safely ignore this email. Your password will not change.',
+    ],
+  }),
 });
 
 registerBuiltInTemplate({
@@ -120,6 +132,19 @@ registerBuiltInTemplate({
     '',
     'This link expires in {{expiresIn}} and can only be used once.',
   ].join('\n'),
+  html: emailHtml({
+    preheader: 'Confirm your email to finish creating your Analivo workspace.',
+    heading: 'Verify your email address',
+    paragraphs: [
+      'Hi {{name}},',
+      'Welcome to Analivo. Confirm your email address to finish creating your workspace.',
+    ],
+    cta: { label: 'Verify email', url: '{{verificationUrl}}' },
+    notes: [
+      'This link expires in {{expiresIn}} and can only be used once.',
+      'If you did not sign up for Analivo, you can ignore this email.',
+    ],
+  }),
 });
 
 registerBuiltInTemplate({
@@ -133,6 +158,16 @@ registerBuiltInTemplate({
   ],
   subject: 'You are invited to Analivo',
   text: 'You have been invited to {{tenantName}}. Accept your invitation: {{acceptUrl}}\n\nThis link expires in {{expiresIn}} and can only be used once.',
+  html: emailHtml({
+    preheader: 'You have been invited to join {{tenantName}} on Analivo.',
+    heading: 'Join {{tenantName}} on Analivo',
+    paragraphs: ['You have been invited to join the {{tenantName}} workspace. Accept the invitation to get access to its datasets, dashboards and reports.'],
+    cta: { label: 'Accept invitation', url: '{{acceptUrl}}' },
+    notes: [
+      'This link expires in {{expiresIn}} and can only be used once.',
+      'If you were not expecting this invitation, you can ignore this email.',
+    ],
+  }),
 });
 
 registerBuiltInTemplate({
@@ -187,6 +222,21 @@ registerBuiltInTemplate({
     '{{mfaNotice}}',
     'If you did not expect this invitation, you can ignore this email.',
   ].join('\n'),
+  html: emailHtml({
+    badge: 'Admin portal',
+    preheader: 'You have been invited to the Analivo admin portal.',
+    heading: 'You are invited to the admin portal',
+    paragraphs: [
+      'Hi {{name}},',
+      'You have been invited to the Analivo admin portal as a {{adminType}} administrator. Accept the invitation to choose your password.',
+      '{{mfaNotice}}',
+    ],
+    cta: { label: 'Accept invitation', url: '{{acceptUrl}}' },
+    notes: [
+      'This link expires in {{expiresIn}} and can only be used once.',
+      'If you did not expect this invitation, you can ignore this email.',
+    ],
+  }),
 });
 
 registerBuiltInTemplate({
@@ -207,6 +257,17 @@ registerBuiltInTemplate({
     'This link expires in {{expiresIn}} and can only be used once.',
     'If you did not expect this, contact your security team.',
   ].join('\n'),
+  html: emailHtml({
+    badge: 'Admin portal',
+    preheader: 'Your admin portal password was reset by another administrator.',
+    heading: 'Your admin password was reset',
+    paragraphs: ['Another administrator reset the password of your admin portal account. Your previous password no longer works. Choose a new one to sign in again.'],
+    cta: { label: 'Choose new password', url: '{{resetUrl}}' },
+    notes: [
+      'This link expires in {{expiresIn}} and can only be used once.',
+      'If you did not expect this, contact your security team immediately.',
+    ],
+  }),
 });
 
 // billing (roadmap 3.1): prepaid-term renewal reminders and grace notices.
