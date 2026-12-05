@@ -180,6 +180,13 @@ registerBuiltInTemplate({
   ],
   subject: 'Alert triggered: {{alertName}}',
   text: '{{message}}',
+  html: emailHtml({
+    badge: 'Alert triggered',
+    preheader: '{{message}}',
+    heading: '{{alertName}}',
+    paragraphs: ['{{message}}'],
+    notes: ['You are receiving this because you are a recipient of this alert rule in Analivo.'],
+  }),
 });
 
 // delivery (roadmap 3.4): scheduled report delivery.
@@ -195,6 +202,18 @@ registerBuiltInTemplate({
   ],
   subject: 'Report ready: {{reportName}}',
   text: 'Your scheduled report "{{reportName}}" is ready ({{rowCount}} rows).\nFile: {{downloadUrl}}\n{{unsubscribeUrl}}',
+  // downloadUrl may be the word "attached" and unsubscribeUrl may be empty,
+  // so both are shown as text rather than as buttons.
+  html: emailHtml({
+    badge: 'Scheduled report',
+    preheader: 'Your scheduled report {{reportName}} is ready.',
+    heading: '{{reportName}} is ready',
+    paragraphs: [
+      'Your scheduled report has finished running ({{rowCount}} rows).',
+      'File: {{downloadUrl}}',
+    ],
+    notes: ['{{unsubscribeUrl}}'],
+  }),
 });
 
 // adminauth (roadmap 2.2): admin portal invitations and admin-assisted resets.
@@ -291,6 +310,17 @@ registerBuiltInTemplate({
     '',
     'If you do nothing, a short grace period follows; after it the workspace becomes read-only until a term is bought.',
   ].join('\n'),
+  html: emailHtml({
+    badge: 'Billing',
+    preheader: 'Your {{planName}} plan for {{tenantName}} ends on {{periodEnd}}.',
+    heading: 'Your plan ends in {{daysLeft}} days',
+    paragraphs: [
+      'The prepaid {{planName}} term of {{tenantName}} ends on {{periodEnd}}.',
+      'Plans do not renew automatically. Buy the next term to keep your plan without interruption.',
+    ],
+    cta: { label: 'Renew plan', url: '{{billingUrl}}' },
+    notes: ['If you do nothing, a short grace period follows. After it, the workspace becomes read-only until a term is bought.'],
+  }),
 });
 
 registerBuiltInTemplate({
@@ -311,6 +341,16 @@ registerBuiltInTemplate({
     '',
     '{{billingUrl}}',
   ].join('\n'),
+  html: emailHtml({
+    badge: 'Billing',
+    preheader: 'Your {{planName}} trial for {{tenantName}} ends on {{periodEnd}}.',
+    heading: 'Your trial ends in {{daysLeft}} days',
+    paragraphs: [
+      'The {{planName}} trial of {{tenantName}} ends on {{periodEnd}}.',
+      'Buy a term to keep the plan. Otherwise the workspace moves to the free plan.',
+    ],
+    cta: { label: 'Choose a plan', url: '{{billingUrl}}' },
+  }),
 });
 
 registerBuiltInTemplate({
@@ -330,6 +370,16 @@ registerBuiltInTemplate({
     '',
     '{{billingUrl}}',
   ].join('\n'),
+  html: emailHtml({
+    badge: 'Action needed',
+    preheader: 'The {{planName}} term of {{tenantName}} has ended.',
+    heading: 'Your plan term has ended',
+    paragraphs: [
+      'The prepaid {{planName}} term of {{tenantName}} has ended without renewal.',
+      'Your plan stays available until {{graceEndsAt}}. After that, the workspace becomes read-only until a term is bought.',
+    ],
+    cta: { label: 'Renew plan', url: '{{billingUrl}}' },
+  }),
 });
 
 export default { registerBuiltInTemplate, getBuiltInTemplate, listBuiltInTemplates };

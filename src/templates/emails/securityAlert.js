@@ -10,6 +10,7 @@
  */
 
 import { registerBuiltInTemplate } from './index.js';
+import { emailHtml } from './layout.js';
 
 export const SECURITY_ALERT_TEMPLATE = 'security.alert_raised';
 
@@ -44,4 +45,15 @@ export default registerBuiltInTemplate({
     '',
     'Review and acknowledge: {{reviewUrl}}',
   ].join('\n'),
+  // reviewUrl may be plain text ("the admin portal ..."), so it is not a button.
+  html: emailHtml({
+    badge: 'Security alert · {{severity}}',
+    preheader: '{{summary}}',
+    heading: '{{title}}',
+    paragraphs: [
+      '{{summary}}',
+      '<strong>Rule:</strong> {{ruleId}} (v{{ruleVersion}})<br><strong>Subject:</strong> {{subject}}<br><strong>Tenant:</strong> {{tenant}}<br><strong>First seen:</strong> {{firstSeenAt}}<br><strong>Last seen:</strong> {{lastSeenAt}}<br><strong>Counts:</strong> {{counts}}',
+      'Review and acknowledge: {{reviewUrl}}',
+    ],
+  }),
 });

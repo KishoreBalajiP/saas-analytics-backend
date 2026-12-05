@@ -66,9 +66,11 @@ export function emailHtml({ preheader, heading, paragraphs, cta, notes = [], bad
         <h1 style="margin:0 0 20px;font-size:22px;line-height:30px;font-weight:700;letter-spacing:-0.01em;color:${C.ink};">${heading}</h1>
         ${paragraphs.map(p).join('\n        ')}
         ${button}
-        <div style="border-top:1px solid ${C.border};padding-top:16px;">
+        ${notes.length
+    ? `<div style="border-top:1px solid ${C.border};padding-top:16px;">
           ${notes.map(small).join('\n          ')}
-        </div>
+        </div>`
+    : ''}
       </td></tr>
       <tr><td style="padding:20px 4px 0;font-size:12px;line-height:18px;color:${C.faint};">
         You received this email because of activity on an Analivo account. This mailbox is not monitored, so please do not reply.

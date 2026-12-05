@@ -10,6 +10,7 @@
  */
 
 import { registerBuiltInTemplate } from './index.js';
+import { emailHtml } from './layout.js';
 
 export const TENANT_EXPORT_READY_TEMPLATE = 'tenant.data_export_ready';
 
@@ -28,4 +29,11 @@ export default registerBuiltInTemplate({
     'Sign in and open {{location}} to download it before {{expiresAt}}.',
     'For security the download link is only shown to signed-in members who are allowed to export data.',
   ].join('\n'),
+  html: emailHtml({
+    preheader: 'Your workspace data export is ready to download.',
+    heading: 'Your data export is ready',
+    paragraphs: ['The data export {{exportId}} you requested is ready. Sign in to download it before {{expiresAt}}.'],
+    cta: { label: 'Open export', url: '{{location}}' },
+    notes: ['For security, the download link is only shown to signed-in members who are allowed to export data.'],
+  }),
 });
