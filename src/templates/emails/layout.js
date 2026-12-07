@@ -17,7 +17,7 @@ const C = {
   ink: '#111827',
   muted: '#5b6576',
   faint: '#8a93a3',
-  brand: '#0e7c8a',
+  brand: '#2b50d8',
   brandInk: '#ffffff',
   navy: '#1b2333',
 };
