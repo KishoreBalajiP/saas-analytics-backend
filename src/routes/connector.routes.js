@@ -12,6 +12,8 @@
  *   - POST   /                         - create (config validated + encrypted)
  *   - POST   /file-preview             - preview a CSV/XLSX before a dataset exists (multipart `file`)
  *   - POST   /import                   - new named dataset from a CSV/XLSX upload + queued import
+ *   - POST   /mongodb/discover         - databases/collections a connection string can read (nothing stored)
+ *   - POST   /mongodb/import           - one dataset per selected collection + queued syncs
  *   - GET    /:connectorId             - detail
  *   - PATCH  /:connectorId             - update (type immutable)
  *   - DELETE /:connectorId             - soft delete
@@ -41,9 +43,19 @@ import { authenticate } from '../middleware/auth.middleware.js';
 import { resolveTenant } from '../middleware/tenant.middleware.js';
 import { permission } from '../middleware/permission.middleware.js';
 import { connectorFileUpload } from '../middleware/upload.middleware.js';
+import { createRateLimiter, ipKey } from '../middleware/rateLimiter.middleware.js';
 import connectorController from '../controllers/connector.controller.js';
 
 const router = Router();
+
+// These routes open outbound connections to a host the caller names; cap
+// them per signed-in user (runs after authenticate).
+const mongoSourceLimiter = createRateLimiter({
+  name: 'mongo-source',
+  windowMs: 60 * 1000,
+  limit: 30,
+  keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : ipKey(req)),
+});
 
 // Auth + tenant resolution are inlined per route (in this exact order) so that:
 //   (a) the `ci:check-routes` guard can see an auth guard on every endpoint, and
@@ -56,6 +68,9 @@ router.post('/', authenticate, resolveTenant, permission('connectors', 'create')
 // datasets: Upload file flow - preview before a dataset exists, then create + import in one request.
 router.post('/file-preview', authenticate, resolveTenant, permission('connectors', 'preview'), connectorFileUpload, connectorController.previewNewFile);
 router.post('/import', authenticate, resolveTenant, permission('connectors', 'create'), permission('connectors', 'sync'), connectorFileUpload, connectorController.importFile);
+// datasets: paste a connection string, pick collections, import them together.
+router.post('/mongodb/discover', authenticate, resolveTenant, permission('connectors', 'create'), mongoSourceLimiter, connectorController.discoverNewMongo);
+router.post('/mongodb/import', authenticate, resolveTenant, permission('connectors', 'create'), permission('connectors', 'sync'), mongoSourceLimiter, connectorController.importMongo);
 router.get('/:connectorId', authenticate, resolveTenant, permission('connectors', 'view'), connectorController.getById);
 router.patch('/:connectorId', authenticate, resolveTenant, permission('connectors', 'update'), connectorController.update);
 router.delete('/:connectorId', authenticate, resolveTenant, permission('connectors', 'delete'), connectorController.remove);

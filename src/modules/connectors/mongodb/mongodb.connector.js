@@ -134,9 +134,10 @@ export class MongoDBConnector extends BaseConnector {
         // Users without listDatabases privilege: fall back to the configured DB.
         databasesListed = false;
       }
-      const target = database || this.config.database;
-      if (target && !databases.includes(target)) databases.push(target);
+      const requested = database || this.config.database;
+      if (requested && !databases.includes(requested)) databases.push(requested);
       databases.sort();
+      const target = requested || databases[0];
       let collections = [];
       if (target) {
         const items = await this.#client.db(target).listCollections({}, { nameOnly: true, authorizedCollections: true }).toArray();

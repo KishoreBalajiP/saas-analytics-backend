@@ -23,6 +23,7 @@
 
 import ApiError from '../utils/ApiError.js';
 import userRepository from '../repositories/user.repository.js';
+import tenantRepository from '../repositories/tenant.repository.js';
 import roleService from './role.service.js';
 import permissionService from './permission.service.js';
 // members: member status lifecycle (roadmap 2.10).
@@ -69,7 +70,16 @@ async function resolveAccess(user) {
 export async function getProfile({ userId } = {}) {
   const user = await userRepository.findById(userId);
   if (!user) throw ApiError.notFound('User not found');
-  return { ...stripSecrets(user), ...(await resolveAccess(user)) };
+  const [access, tenant] = await Promise.all([
+    resolveAccess(user),
+    user.tenantId ? tenantRepository.findById(String(user.tenantId)) : null,
+  ]);
+  return {
+    ...stripSecrets(user),
+    ...access,
+    // Readable workspace identity, so the UI never shows the raw id.
+    tenant: tenant ? { name: tenant.name, slug: tenant.slug } : null,
+  };
 }
 
 /**

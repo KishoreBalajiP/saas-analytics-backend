@@ -121,6 +121,29 @@ export const discover = asyncHandler(async (req, res) => {
   });
   return ApiResponse.ok(res, result, 'Source discovery');
 });
+
+/** POST /api/v1/connectors/mongodb/discover - browse a source before saving it. */
+export const discoverNewMongo = asyncHandler(async (req, res) => {
+  const result = await connectorService.discoverUnsavedMongo({
+    tenantId: getTenantId(req),
+    uri: req.body?.uri,
+    database: req.body?.database,
+  });
+  return ApiResponse.ok(res, result, 'Source discovery');
+});
+
+/** POST /api/v1/connectors/mongodb/import - one dataset per selected collection (202). */
+export const importMongo = asyncHandler(async (req, res) => {
+  const result = await connectorService.importMongoCollections({
+    tenantId: getTenantId(req),
+    actorId: actorOf(req),
+    uri: req.body?.uri,
+    database: req.body?.database,
+    collections: req.body?.collections,
+  });
+  return ApiResponse.accepted(res, result, 'Collections queued for import');
+});
+
 /** GET /api/v1/connectors/types - registered connector catalogue. */
 export const listTypes = asyncHandler(async (_req, res) => {
   return ApiResponse.ok(res, connectorService.listConnectorTypes(), 'Connector types');
@@ -136,6 +159,7 @@ export const list = asyncHandler(async (req, res) => {
     page: Number(req.query.page) || 1,
     limit: Math.min(Number(req.query.limit) || 20, 100),
     type: typeof req.query.type === 'string' ? req.query.type : undefined,
+    search: typeof req.query.search === 'string' ? req.query.search : undefined,
   });
   return ApiResponse.ok(res, result.docs, 'Connectors', {
     page: result.page,
@@ -282,6 +306,8 @@ export default {
   getSchema,
   refreshSchema,
   discover,
+  discoverNewMongo,
+  importMongo,
   previewCsv,
   syncCsv,
   previewFile,

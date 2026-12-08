@@ -167,6 +167,8 @@ function toPublic(connector) {
   };
 }
 
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const FILE_CONNECTOR_TYPES = Object.freeze(['csv', 'xlsx']);
 const WEBHOOK_TOKEN_RE = /^[A-Za-z0-9_-]{20,128}$/;
 const JSON_CONTENT_TYPE_RE = /^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i;
@@ -330,12 +332,14 @@ export async function createConnectorRecord({ tenantId, actorId = null, type, na
 }
 
 /** Paginated list of connectors for a tenant. */
-export async function listConnectorRecords({ tenantId, page = 1, limit = 20, type, excludeIds = [] } = {}) {
+export async function listConnectorRecords({ tenantId, page = 1, limit = 20, type, search, excludeIds = [] } = {}) {
+  const term = typeof search === 'string' ? search.trim().slice(0, DATASET_NAME_MAX) : '';
   const result = await connectorRepository.list({
     tenantId,
     // rls: `excludeIds` = datasets the caller may not see (dataAccess).
     filter: {
       ...(type ? { type } : {}),
+      ...(term ? { name: { $regex: escapeRegex(term), $options: 'i' } } : {}),
       ...(excludeIds.length ? { _id: { $nin: excludeIds } } : {}),
     },
     page,
@@ -797,17 +801,23 @@ export async function previewUnsavedFile({ buffer, detectedType, fields = {}, li
   return { type, config, ...preview };
 }
 
-/** Dataset names are unique per workspace (case- and space-insensitive). */
-async function assertDatasetNameAvailable(tenantId, name) {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+/** The dataset already using "name" (case- and space-insensitive), if any. */
+async function findDatasetByName(tenantId, name) {
+  const escaped = escapeRegex(name).replace(/\s+/g, '\\s+');
   const { docs } = await connectorRepository.list({
     tenantId,
     filter: { name: { $regex: `^\\s*${escaped}\\s*$`, $options: 'i' } },
     page: 1,
     limit: 1,
   });
-  if (docs.length) {
-    throw new ConnectorError('DATASET_NAME_TAKEN', `A dataset named "${docs[0].name}" already exists. Choose another name.`, {
+  return docs[0] ?? null;
+}
+
+/** Dataset names are unique per workspace (case- and space-insensitive). */
+async function assertDatasetNameAvailable(tenantId, name) {
+  const taken = await findDatasetByName(tenantId, name);
+  if (taken) {
+    throw new ConnectorError('DATASET_NAME_TAKEN', `A dataset named "${taken.name}" already exists. Choose another name.`, {
       statusCode: 409,
       details: [{ field: 'name', message: 'is already used by another dataset' }],
     });
@@ -922,6 +932,119 @@ export async function syncMongoDB({ tenantId, connectorId, actorId = null } = {}
     syncRunId: run.id,
     status: run.status,
   };
+}
+
+/* ------------------- MongoDB: connect once, import many ------------------- */
+
+/** Most collections one import request may turn into datasets. */
+export const MONGO_IMPORT_MAX_COLLECTIONS = 50;
+const MONGO_DATABASE_RE = /^[^\s/\\."$]{1,64}$/;
+
+/** Structural + egress checks for a connection string that is not saved yet. */
+async function assertMongoUriUsable(uri) {
+  const verdict = validateConfig('mongodb', { uri, database: 'unset', collection: 'unset' });
+  if (!verdict.valid) throw new ConnectorConfigError('Invalid connection string', verdict.errors);
+  await assertEgressAllowed('mongodb', { uri });
+}
+
+/** The database named in a connection string's path, if any. */
+function databaseFromUri(uri) {
+  const path = /^[^:]+:\/\/[^/?]+\/([^?]*)/.exec(uri)?.[1];
+  if (!path) return undefined;
+  try {
+    const name = decodeURIComponent(path);
+    return MONGO_DATABASE_RE.test(name) ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * List the databases and collections a connection string can read before
+ * any dataset exists. Nothing is stored.
+ */
+export async function discoverUnsavedMongo({ tenantId, uri, database } = {}) {
+  const source = typeof uri === 'string' ? uri.trim() : '';
+  await assertMongoUriUsable(source);
+  await assertTenantActive(tenantId);
+  const requested = typeof database === 'string' && MONGO_DATABASE_RE.test(database) ? database : undefined;
+  const instance = createConnector('mongodb', { id: null, config: { uri: source }, tenantId });
+  try {
+    return await instance.discover({ database: requested ?? databaseFromUri(source) });
+  } catch (error) {
+    const pub = toPublicSyncError(error, 'mongodb');
+    throw new ConnectorError(pub.code, pub.message, { statusCode: 502 });
+  }
+}
+
+/** A free dataset name: the collection, then "collection (database)", then numbered. */
+async function freeDatasetName(tenantId, collection, database) {
+  const fit = (text, suffix = '') => `${text.slice(0, DATASET_NAME_MAX - suffix.length)}${suffix}`;
+  const qualified = `${collection} (${database})`;
+  const candidates = [fit(collection), fit(qualified)];
+  for (let n = 2; n <= 20; n += 1) candidates.push(fit(qualified, ` ${n}`));
+  for (const name of candidates) {
+    if (!(await findDatasetByName(tenantId, name))) return name;
+  }
+  throw new ConnectorError('DATASET_NAME_TAKEN', `Datasets named "${fit(collection)}" already exist. Rename or delete one first.`, { statusCode: 409 });
+}
+
+/**
+ * Create one dataset per selected collection and queue each first sync.
+ * Each collection stands alone: one that cannot be created (plan limit,
+ * queue unavailable) is reported in `failed` and the others still import.
+ *
+ * @returns {Promise<{ created: Array<{ collection: string, connector: object }>, failed: Array<{ collection: string, code: string|null, message: string }> }>}
+ */
+export async function importMongoCollections({ tenantId, actorId = null, uri, database, collections } = {}) {
+  const source = typeof uri === 'string' ? uri.trim() : '';
+  if (typeof database !== 'string' || !MONGO_DATABASE_RE.test(database)) {
+    throw new ConnectorValidationError('Choose a database', [{ field: 'database', message: 'is required' }]);
+  }
+  const names = Array.isArray(collections) ? [...new Set(collections)] : [];
+  const namesValid = names.every((n) => typeof n === 'string' && n.length > 0 && n.length <= 255 && !n.startsWith('system.') && !/[$\0]/.test(n));
+  if (!names.length || names.length > MONGO_IMPORT_MAX_COLLECTIONS || !namesValid) {
+    throw new ConnectorValidationError('Choose the collections to import', [
+      { field: 'collections', message: `must list 1-${MONGO_IMPORT_MAX_COLLECTIONS} collection names` },
+    ]);
+  }
+  await assertMongoUriUsable(source);
+  await assertTenantActive(tenantId);
+
+  const created = [];
+  const failed = [];
+  // One at a time: each name is checked against the datasets just created.
+  for (const collection of names) {
+    let connector = null;
+    try {
+      const name = await freeDatasetName(tenantId, collection, database);
+      connector = await createConnectorRecord({
+        tenantId, actorId, type: 'mongodb', name, config: { uri: source, database, collection },
+      });
+      const connectorId = String(connector._id);
+      const sync = await syncMongoDB({ tenantId, connectorId, actorId });
+      await audit({
+        tenantId, actorId, action: 'connector.collection_imported', resourceId: connectorId,
+        after: { type: 'mongodb', name, syncRunId: sync.syncRunId },
+      });
+      created.push({ collection, connector: { ...connector, syncStatus: 'queued' } });
+    } catch (error) {
+      if (connector) {
+        // Never leave an empty dataset behind when its sync was not queued.
+        await deleteConnectorRecord({ tenantId, connectorId: String(connector._id), actorId }).catch((cleanupError) => {
+          logger.warn({ err: sanitizeError(cleanupError), connectorId: String(connector._id) }, 'collection import: rollback failed');
+        });
+      }
+      const expected = error?.statusCode >= 400 && error.statusCode < 500;
+      if (!expected) logger.warn({ err: sanitizeError(error) }, 'collection import failed');
+      failed.push({
+        collection,
+        code: error?.code ?? null,
+        message: expected ? error.message : 'This collection could not be imported. Try again.',
+      });
+    }
+  }
+  return { created, failed };
 }
 
 /* ------------------------------- Webhook --------------------------------- */
@@ -1819,6 +1942,8 @@ export default {
   syncFileUpload,
   previewUnsavedFile,
   importFileDataset,
+  discoverUnsavedMongo,
+  importMongoCollections,
   syncMongoDB,
   handleWebhook,
   processSyncMessage,

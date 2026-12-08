@@ -201,7 +201,7 @@ All endpoints mounted under `/users`.
 
 ### `GET /users/me`
 - **Auth:** Bearer
-- **Response:** full profile incl. `tenantId`, `roles[]`, `permissions[]`, `mfaEnabled`
+- **Response:** full profile incl. `tenantId`, `tenant: { name, slug }`, `roles[]`, `permissions[]`, `mfaEnabled`
 
 ### `PATCH /users/me`
 - **Auth:** Bearer
@@ -323,6 +323,8 @@ Mounted under `/connectors`. All routes require **Bearer + `connectors.<action>`
 | GET | `/connectors/types` | `connectors.view` — catalogue of registered providers |
 | GET | `/connectors` | `connectors.view` — paged (`type, status, search, page, limit`) |
 | POST | `/connectors` | `connectors.create` — `{ type, name, config, fieldMapping? }` |
+| POST | `/connectors/mongodb/discover` | `connectors.create` — `{ uri, database? }` → `{ databases, databasesListed, database, collections }`; nothing is stored |
+| POST | `/connectors/mongodb/import` | `connectors.create` + `connectors.sync` — `{ uri, database, collections: string[] (1-50) }` → 202 `{ created: [{ collection, connector }], failed: [{ collection, code, message }] }`; one dataset per collection |
 | GET | `/connectors/:connectorId` | `connectors.view` |
 | PATCH | `/connectors/:connectorId` | `connectors.update` — `{ name?, status?, config?, fieldMapping?, webhookSignatureVersion?: 2 }`; type immutable; signature version is a one-way upgrade (400 on downgrade) |
 | DELETE | `/connectors/:connectorId` | `connectors.delete` — soft delete (204): rows deleted, tenant analytics cache cleared, dependent widgets / reports / alerts marked `brokenAt` + `brokenReason: "CONNECTOR_DELETED"` (alerts disabled, report schedules stopped). While broken, `PATCH /alerts/:id { enabled: true }` and `PATCH /reports/:id { schedule: { enabled: true } }` return 409 `DEPENDENCY_BROKEN` unless the same request points them at another dataset or widget |
